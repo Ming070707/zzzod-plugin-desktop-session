@@ -55,15 +55,34 @@ class DesktopTests(unittest.TestCase):
             self.assertTrue((Path(folder) / (token + '.txt')).is_file())
             self.assertEqual([], self.window.buttons)
 
-    @patch('desktop_session.gui.MessageBox')
+    @patch.object(gui.MessageBox, 'exec', return_value=False)
     @patch('desktop_session.gui.subprocess.Popen')
     @patch('desktop_session.gui._running', return_value=False)
     def test_cancel(self, running: Mock, launch: Mock, dialog: Mock) -> None:
         self.ctx.run_context.is_context_stop = True
-        dialog.return_value.exec.return_value = False
         gui._open(self.window, self.ctx)
+        dialog.assert_called_once()
         launch.assert_not_called()
         self.assertFalse(self.window.isMinimized())
+
+    @patch('desktop_session.gui.subprocess.Popen')
+    @patch('desktop_session.gui._running', return_value=False)
+    @patch('desktop_session.gui.build_host', return_value='example.exe')
+    def test_connection_modes(self, build: Mock, running: Mock, launch: Mock) -> None:
+        self.ctx.run_context.is_context_stop = True
+        self.window.resize(1100, 800)
+        for regular in (False, True):
+            def accept(dialog: gui.MessageBox) -> bool:
+                option = dialog.findChild(gui.CheckBox)
+                self.assertTrue(option.isChecked())
+                option.setChecked(not regular)
+                return True
+
+            with patch.object(gui.MessageBox, 'exec', accept):
+                gui._open(self.window, self.ctx)
+            expected = ['example.exe', '--regular'] if regular else ['example.exe']
+            self.assertEqual(launch.call_args[0][0], expected)
+            self.window.showNormal()
 
     def test_compile_and_cache(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

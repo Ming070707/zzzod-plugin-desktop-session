@@ -16,6 +16,15 @@
 4. 点击分身右上角的最小化按钮或 **后台运行**。双击系统托盘里的分身图标，或再次点主界面的 **桌面分身**，即可显示分身。
 5. 结束任务并保存工作后点 **关闭分身**。确认后会注销本次子会话，里面的所有程序都会结束。
 
+## 精简桌面（v0.1.2）
+
+连接弹窗默认勾选 **精简桌面**。插件使用 [RDP 的 StartProgram 属性](https://learn.microsoft.com/windows/win32/termserv/imstscsecuredsettings-startprogram)，只向这次连接请求用精简桌面代替 Explorer。精简桌面提供「返回一条龙」和「返回游戏」，不含开始菜单或任务栏，不执行常规桌面的 Run 项和启动文件夹。分身外层的启动、最小化、还原和关闭按钮照常可用。
+
+- 登录后看分身标题。显示「精简桌面」表示插件已检测到自己的桌面进程，未检测到常规 Explorer 桌面。显示「系统未采用精简桌面」表示服务器使用了普通桌面，此时 Google 云盘等程序仍可能再次自启动。
+- 使用相同的 Windows 账户。插件不会修改主桌面的自启动项、Winlogon 设置、计划任务触发器或 Google 云盘配置，也不会终止已运行的应用。由服务、登录计划任务等独立机制启动的软件仍可能运行。
+- Windows 版本和策略可能限制初始程序。若无法进入分身或需要普通桌面，保存工作并关闭分身，重新连接时取消勾选即可。模式只在新连接生效。
+- 从旧版升级后，结束旧分身并重启主桌面的一条龙以重新加载插件。
+
 ## 后台自动静音（v0.1.1）
 
 切到其他窗口、最小化或点 **后台运行** 时，插件通过 Windows Core Audio 静音分身窗口所在进程的独立播放会话。切回分身前台后，恢复本次由插件静音的会话。原先静音的会话仍会保持静音。插件不改系统总音量、其他程序音量和游戏设置。
@@ -42,7 +51,7 @@
 
 | 入口 | 本机程序 | 用途 |
 | --- | --- | --- |
-| [host.py](desktop_session/host.py) 的 `build_host` | `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` | 首次使用或源码变化后，把包内的 `Session.cs`、`Dashboard.cs` 和 `Audio.cs` 编译到插件数据目录。缺少编译器时在界面报错。 |
+| [host.py](desktop_session/host.py) 的 `build_host` | `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` | 首次使用或源码变化后，把包内的 `Session.cs`、`Dashboard.cs`、`Audio.cs` 和 `Workspace.cs` 编译到插件数据目录。缺少编译器时在界面报错。 |
 | [gui.py](desktop_session/gui.py) 的 `_open` | `plugin_data\desktop_session\DesktopSession-<源码摘要>.exe` | 由用户点击启动或显示分身。正在运行时只向已有窗口发送显示请求。 |
 
 [Session.cs](desktop_session/native/Session.cs) 包含辅助程序入口。普通权限启动时会通过 Windows 的 `runas` 请求提升权限。连接成功后，临时计划任务在本次子会话内调用同一个辅助程序的 `--inside` 入口。它核对会话后，用一条龙目录下的 `.venv\Scripts\python.exe -m zzz_od.gui.app` 打开当前安装的界面。若现有子会话由其他程序创建，插件会拒绝接管。

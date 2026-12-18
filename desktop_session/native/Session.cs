@@ -32,10 +32,17 @@ internal static class Native {
         return -1;
     }
     internal static bool Admin { get {return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);} }
-    internal static bool ShellReady(int id) {
-        foreach (Process p in Process.GetProcessesByName("explorer")) using(p)
-            try { if (p.SessionId == id) return true; } catch {}
+    internal static bool InSession(string name,int id) {
+        if(id<=0 || id==Self || id==WTSGetActiveConsoleSessionId()) return false;
+        foreach(Process p in Process.GetProcessesByName(name)) using(p)
+            try { if(p.SessionId==id) return true; } catch(InvalidOperationException) {}
         return false;
+    }
+    internal static bool HasWorkspace(int id) {
+        return InSession(Path.GetFileNameWithoutExtension(Application.ExecutablePath),id);
+    }
+    internal static bool ShellReady(int id) {
+        return HasWorkspace(id) || InSession("explorer",id);
     }
 }
 
@@ -56,7 +63,10 @@ internal class DesktopHost : AxHost {
     static void Set(object obj,string key,object value) { Invoke(obj,key,BindingFlags.SetProperty,value); }
     object Read(string key) { return Invoke(GetOcx(), key, BindingFlags.GetProperty); }
     internal int ConnectionState { get { return Convert.ToInt32(Read("Connected")); } }
-    internal void Configure() {
+    internal string InitialProgram {
+        get {return Convert.ToString(Invoke(Read("SecuredSettings2"),"StartProgram",BindingFlags.GetProperty));}
+    }
+    internal void Configure(bool clean) {
         object c=GetOcx();
         Set(c,"Server","localhost");
         Set(c,"DesktopWidth",1920);
@@ -68,7 +78,15 @@ internal class DesktopHost : AxHost {
         Set(a,"SmartSizing",true);
         Set(a,"RedirectDrives",false);
         Set(a,"RedirectClipboard",false);
-        Set(Read("SecuredSettings2"),"KeyboardHookMode",0);
+        object settings=Read("SecuredSettings2");
+        Set(settings,"KeyboardHookMode",0);
+        if(clean) {
+            // 本次 RDP 连接专用的初始程序，不替换 Windows 系统或当前用户的 Shell。
+            string path=Workspace.StartProgram(Application.ExecutablePath);
+            Set(settings,"StartProgram",path);
+            if(!String.Equals(path,InitialProgram,StringComparison.OrdinalIgnoreCase))
+                throw new Exception("远程桌面控件未接受精简桌面设置。");
+        }
         object yes=true;
         ((IExtended)c).Put("ConnectToChildSession",ref yes);
         ComEventsHelper.Combine(c,RdpEvents,3,new Action(delegate { if(LoggedIn!=null) LoggedIn(); }));
@@ -156,11 +174,18 @@ internal static class Entry {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
+            // 仅在远程会话中充当桌面。管理员启动的 --inside 分支在上方单独处理。
+            if(Workspace.IsRemoteShell(args.Length,Native.Self,Native.WTSGetActiveConsoleSessionId(),SystemInformation.TerminalServerSession)) {
+                Log("精简桌面已启动");
+                Application.Run(new Workspace());
+                return 0;
+            }
             if(!File.Exists(Python) || !File.Exists(Path.Combine(Root,@"src\zzz_od\gui\app.py")))
                 throw new Exception("未找到当前一条龙的虚拟环境或 GUI 入口。请先运行官方启动器完成安装。");
             if(Native.Self!=Native.WTSGetActiveConsoleSessionId()) throw new Exception("请在本机主桌面运行。");
+            bool clean=args.Length==0 || args[0]!="--regular";
             if(!Native.Admin) {
-                Process.Start(new ProcessStartInfo(Application.ExecutablePath){Verb="runas",UseShellExecute=true});
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath, clean ? "" : "--regular"){Verb="runas",UseShellExecute=true});
                 return 0;
             }
             bool first;
@@ -171,7 +196,7 @@ internal static class Entry {
                 bool enabled;
                 if(!Native.WTSIsChildSessionsEnabled(out enabled) || (!enabled && !Native.WTSEnableChildSessions(true)))
                     throw new Exception("无法启用 Windows 子会话。请确认系统版本支持桌面分身。");
-                Application.Run(new Dashboard(show));
+                Application.Run(new Dashboard(show,clean));
             }
             return 0;
         } catch(Exception e) {

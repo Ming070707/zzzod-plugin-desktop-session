@@ -13,13 +13,17 @@ internal sealed class Dashboard : Form {
     readonly NotifyIcon tray = new NotifyIcon();
     readonly EventWaitHandle wake;
     readonly Button retry, gui;
+    readonly bool clean;
+    bool launched, compact;
+    DateTime signedIn;
     bool loggedIn, closed, parked, maximized, reconnecting;
     Rectangle previous;
     int child=-1;
     string pending;
     DateTime deadline;
 
-    internal Dashboard(EventWaitHandle show) {
+    internal Dashboard(EventWaitHandle show,bool cleanMode) {
+        clean=cleanMode;
         wake=show;
         Text="桌面分身  ·  绝区零一条龙";
         StartPosition=FormStartPosition.CenterScreen;
@@ -55,7 +59,7 @@ internal sealed class Dashboard : Form {
         tray.ContextMenuStrip=new ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("显示分身",null,delegate {RestoreHost();});
         tray.ContextMenuStrip.Items.Add("关闭分身…",null,delegate {RestoreHost(); Close();});
-        host.LoggedIn+=delegate { loggedIn=true; Entry.Log("RDP 登录完成"); };
+        host.LoggedIn+=delegate { loggedIn=true; signedIn=DateTime.UtcNow; Entry.Log("RDP 登录完成"); };
         host.Dropped+=delegate(int reason) {
             if(closed) return;
             loggedIn=false; gui.Enabled=false;
@@ -70,7 +74,7 @@ internal sealed class Dashboard : Form {
                 } catch(Exception ex) {
                     Entry.Log("无法启动分身静音监控："+ex.GetType().Name);
                 }
-                host.Configure();
+                host.Configure(clean);
                 poll.Tick+=Tick;
                 poll.Start();
                 Connect();
@@ -157,7 +161,16 @@ internal sealed class Dashboard : Form {
         Native.SetForegroundWindow(Handle);
         host.Focus();
     }
-    void Say(string text) { status.Text=text; Entry.Log(text); }
+    void Say(string text) {
+        string prefix=(clean && launched && !compact) ? "未启用精简桌面，可能重复自启  ·  " : "";
+        status.Text=prefix+text; Entry.Log(status.Text);
+    }
+    void ShellStatus(bool isolated) {
+        compact=isolated;
+        string mode=compact ? "精简桌面" : clean ? "系统未采用精简桌面，可能重复自启" : "普通桌面";
+        Text="桌面分身  ·  绝区零一条龙  ·  "+mode;
+        Entry.Log("分身 "+child+"  ·  "+mode);
+    }
     void Tick(object sender,EventArgs e) {
         if(closed) return;
         try {
@@ -166,9 +179,20 @@ internal sealed class Dashboard : Form {
             if(!loggedIn || host.ConnectionState!=1) return;
             if(child<0) {
                 int id=Native.Child();
-                if(id<=0 || !Native.ShellReady(id)) return;
+                if(id<=0) return;
                 child=id;
-                Say("已连接分身 "+id+"  ·  1920 × 1080");
+                Say("已连接分身 "+id+"  ·  正在确认桌面模式…");
+            }
+            if(!launched) {
+                bool regular=Native.InSession("explorer",child);
+                bool workspace=clean && Native.HasWorkspace(child);
+                if(!regular && !workspace) {
+                    if((DateTime.UtcNow-signedIn).TotalSeconds>25 && !status.Text.Contains("未能启动"))
+                        Say("未能启动桌面。请关闭分身，重新连接时取消勾选「精简桌面」。");
+                    return;
+                }
+                launched=true;
+                ShellStatus(workspace && !regular);
                 Launch();
             }
             if(pending==null) return;
@@ -178,6 +202,7 @@ internal sealed class Dashboard : Form {
                 try {msg=File.ReadAllText(file);} catch(IOException) {return;}
                 if(msg.Length==0) return;
                 try {File.Delete(file);}catch{}
+                if(compact && Native.InSession("explorer",child)) ShellStatus(false);
                 Say(msg);
             } else if(DateTime.UtcNow>deadline) {
                 Say("未收到界面就绪回执。请先在分身内检查一条龙是否已打开。");

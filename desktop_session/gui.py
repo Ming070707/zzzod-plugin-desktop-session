@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import FluentIcon, MessageBox
+from qfluentwidgets import CheckBox, FluentIcon, MessageBox
 
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.widgets.navigation_button import NavigationButton
@@ -54,6 +54,7 @@ def _open(window: QWidget, ctx: 'ZContext') -> None:
         if not ctx.run_context.is_context_stop:
             raise RuntimeError('请先停止主桌面的一条龙任务。')
         data = ctx.get_plugin_data_dir(const.APP_ID)
+        args = []
         if not _running():
             dialog = MessageBox(
                 '启动桌面分身',
@@ -63,12 +64,22 @@ def _open(window: QWidget, ctx: 'ZContext') -> None:
                 '请只在分身内启动任务或修改配置。切出自动静音。',
                 window,
             )
+            clean = CheckBox('精简桌面（减少重复自启动，无开始菜单和任务栏）', dialog.widget)
+            clean.setChecked(True)
+            dialog.textLayout.addWidget(clean)
+            # 官方弹窗在构造时固定大小，给新增选项预留一行。
+            dialog.widget.setFixedSize(
+                max(dialog.widget.width(), clean.sizeHint().width() + 48),
+                dialog.widget.height() + clean.sizeHint().height() + dialog.textLayout.spacing(),
+            )
             dialog.yesButton.setText('连接分身')
             dialog.cancelButton.setText('取消')
             if not dialog.exec() or not ctx.run_context.is_context_stop:
                 return
+            if not clean.isChecked():
+                args.append('--regular')
         exe = build_host(data)
-        subprocess.Popen([str(exe)], cwd=data)
+        subprocess.Popen([str(exe), *args], cwd=data)
         window.showMinimized()
     except Exception as exc:
         log.exception('无法打开桌面分身')
