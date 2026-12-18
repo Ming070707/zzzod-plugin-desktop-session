@@ -26,6 +26,47 @@ internal sealed class Workspace : Form {
             ((process=="python" || process=="pythonw") && title.Contains("一条龙"));
     }
 
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls,string title);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,uint message,IntPtr w,IntPtr l);
+
+    internal static bool CanRetire(int self,uint console,bool remote,int owner,double age) {
+        return console>0 && console<int.MaxValue && IsRemoteShell(0,self,console,remote) &&
+               owner==self && age>=0 && age<12;
+    }
+
+    // Windows 可能忽略初始程序。只在新分身内向自己的新任务栏请求正常退出。
+    // 0x5B4 是 Explorer 内部消息。未响应时保留普通桌面，绝不强制终止进程。
+    internal static bool RetireNewShell() {
+        try {
+            var limit=Stopwatch.StartNew();
+            while(limit.ElapsedMilliseconds<5000) {
+                IntPtr tray=FindWindow("Shell_TrayWnd",null), shell=Native.GetShellWindow();
+                int owner,desktop;
+                if(tray!=IntPtr.Zero && shell!=IntPtr.Zero &&
+                    GetWindowThreadProcessId(tray,out owner)!=0 &&
+                    GetWindowThreadProcessId(shell,out desktop)!=0 && owner==desktop) {
+                    using(var p=Process.GetProcessById(owner)) {
+                        if(!CanRetire(Native.Self,Native.WTSGetActiveConsoleSessionId(),
+                            SystemInformation.TerminalServerSession,p.SessionId,(DateTime.UtcNow-p.StartTime.ToUniversalTime()).TotalSeconds)
+                            || !String.Equals(p.MainModule.FileName,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
+                                              StringComparison.OrdinalIgnoreCase)) return false;
+                        // 等待登录时的远程音频端点初始化，再退出新桌面。
+                        double remaining=3-(DateTime.UtcNow-p.StartTime.ToUniversalTime()).TotalSeconds;
+                        if(remaining>0) System.Threading.Thread.Sleep(TimeSpan.FromSeconds(remaining));
+                        if(!CanRetire(Native.Self,Native.WTSGetActiveConsoleSessionId(),
+                            SystemInformation.TerminalServerSession,p.SessionId,(DateTime.UtcNow-p.StartTime.ToUniversalTime()).TotalSeconds)) return false;
+                        int check;
+                        if(p.HasExited || GetWindowThreadProcessId(tray,out check)==0 || check!=owner) return false;
+                        return PostMessage(tray,0x5B4,IntPtr.Zero,IntPtr.Zero) && p.WaitForExit(4000);
+                    }
+                }
+                System.Threading.Thread.Sleep(50);
+            }
+        } catch(Exception ex) { Entry.Log("精简桌面检查失败 "+ex.GetType().Name); }
+        return false;
+    }
+
     internal Workspace() {
         Text="一条龙 · 精简桌面";
         FormBorderStyle=FormBorderStyle.None;

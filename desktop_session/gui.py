@@ -61,10 +61,11 @@ def _open(window: QWidget, ctx: 'ZContext') -> None:
                 '将通过本机远程桌面打开独立的 1920 × 1080 桌面。\n'
                 '需要管理员权限。首次连接可能启用 Windows 子会话。\n\n'
                 '请在 Windows 提示时登录。分身会自动打开一条龙，\n'
-                '请只在分身内启动任务或修改配置。切出自动静音。',
+                '请只在分身内启动任务或修改配置。切出自动静音。\n'
+                '远程音频空闲时，在本机播放分身游戏声音，不录音。',
                 window,
             )
-            clean = CheckBox('精简桌面（减少重复自启动，无开始菜单和任务栏）', dialog.widget)
+            clean = CheckBox('精简桌面（仅在新分身中退出普通桌面，减少自启）', dialog.widget)
             clean.setChecked(True)
             dialog.textLayout.addWidget(clean)
             # 官方弹窗在构造时固定大小，给新增选项预留一行。

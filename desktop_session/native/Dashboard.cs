@@ -15,7 +15,10 @@ internal sealed class Dashboard : Form {
     readonly Button retry, gui;
     readonly bool clean;
     bool launched, compact;
-    DateTime signedIn;
+    DateTime signedIn, shellDeadline, nextCheck;
+    bool requestedShell;
+    System.Diagnostics.Process listener;
+    DateTime nextSound;
     bool loggedIn, closed, parked, maximized, reconnecting;
     Rectangle previous;
     int child=-1;
@@ -83,6 +86,7 @@ internal sealed class Dashboard : Form {
         FormClosing+=ClosingSession;
         FormClosed+=delegate {
             if(audio!=null) audio.Dispose();
+            if(listener!=null)listener.Dispose();
             tray.Dispose(); poll.Dispose();
         };
     }
@@ -191,9 +195,41 @@ internal sealed class Dashboard : Form {
                         Say("未能启动桌面。请关闭分身，重新连接时取消勾选「精简桌面」。");
                     return;
                 }
+                if(clean && regular && !requestedShell && !workspace && (DateTime.UtcNow-signedIn).TotalSeconds<10) {
+                    requestedShell=true;
+                    shellDeadline=DateTime.UtcNow.AddSeconds(11);
+                    Say("正在切换至精简桌面…");
+                    try { Entry.Dispatch(child,Guid.NewGuid().ToString("N"),true); }
+                    catch(Exception ex) {
+                        Entry.Log("精简桌面启动失败 "+ex.GetType().Name);
+                        shellDeadline=DateTime.UtcNow;
+                    }
+                    return;
+                }
+                if(requestedShell && regular && DateTime.UtcNow<shellDeadline) return;
                 launched=true;
                 ShellStatus(workspace && !regular);
                 Launch();
+            }
+            if(compact && DateTime.UtcNow>=nextCheck) {
+                nextCheck=DateTime.UtcNow.AddSeconds(3);
+                if(Native.InSession("explorer",child)) {
+                    ShellStatus(false);
+                    Say("检测到常规桌面进程。");
+                }
+            }
+            if(DateTime.UtcNow>=nextSound) {
+                nextSound=DateTime.UtcNow.AddSeconds(5);
+                if((listener==null || listener.HasExited) && Native.InSession("ZenlessZoneZero",child)) {
+                    if(listener!=null)listener.Dispose();
+                    listener=null;
+                    try {
+                        listener=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                            Application.ExecutablePath,"--listen "+child+" "+System.Diagnostics.Process.GetCurrentProcess().Id) {
+                                UseShellExecute=false,CreateNoWindow=true
+                            });
+                    } catch(Exception ex) { Entry.Log("无法启动游戏声音 "+ex.GetType().Name); }
+                }
             }
             if(pending==null) return;
             string file=Entry.Report(pending);

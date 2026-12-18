@@ -66,6 +66,9 @@ internal class DesktopHost : AxHost {
     internal string InitialProgram {
         get {return Convert.ToString(Invoke(Read("SecuredSettings2"),"StartProgram",BindingFlags.GetProperty));}
     }
+    internal int AudioQuality {
+        get {return Convert.ToInt32(Invoke(Read("AdvancedSettings8"),"AudioQualityMode",BindingFlags.GetProperty));}
+    }
     internal void Configure(bool clean) {
         object c=GetOcx();
         Set(c,"Server","localhost");
@@ -80,6 +83,9 @@ internal class DesktopHost : AxHost {
         Set(a,"RedirectClipboard",false);
         object settings=Read("SecuredSettings2");
         Set(settings,"KeyboardHookMode",0);
+        // 仅配置本机连接的下行声音，不启用麦克风重定向。
+        Set(settings,"AudioRedirectionMode",0);
+        Set(Read("AdvancedSettings8"),"AudioQualityMode",(uint)2);
         if(clean) {
             // 本次 RDP 连接专用的初始程序，不替换 Windows 系统或当前用户的 Shell。
             string path=Workspace.StartProgram(Application.ExecutablePath);
@@ -108,8 +114,8 @@ internal static class Entry {
         } catch {}
     }
     internal static string Report(string token) { return Path.Combine(LogDir,token+".txt"); }
-    internal static void Dispatch(int id, string token) {
-        if(id<=0 || Native.Child()!=id || !Native.ShellReady(id)) throw new Exception("未找到本次分身，已取消启动。");
+    internal static void Dispatch(int id, string token, bool workspace=false, bool sound=false) {
+        if(id<=0 || Native.Child()!=id || !(sound ? Native.InSession("ZenlessZoneZero",id) : Native.ShellReady(id))) throw new Exception("未找到本次分身，已取消启动。");
         string account=WindowsIdentity.GetCurrent().Name;
         dynamic service=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service"));
         service.Connect();
@@ -117,7 +123,7 @@ internal static class Entry {
         dynamic def=service.NewTask(0);
         def.Principal.UserId=account;
         def.Principal.LogonType=3;
-        def.Principal.RunLevel=Native.Admin ? 1 : 0;
+        def.Principal.RunLevel=!workspace && Native.Admin ? 1 : 0;
         def.Settings.AllowDemandStart=true;
         def.Settings.DisallowStartIfOnBatteries=false;
         def.Settings.StopIfGoingOnBatteries=false;
@@ -125,7 +131,7 @@ internal static class Entry {
         dynamic action=def.Actions.Create(0);
         action.Path=Application.ExecutablePath;
         action.WorkingDirectory=Root;
-        action.Arguments="--inside "+id+" "+token;
+        action.Arguments=(workspace ? "--workspace " : sound ? "--game-sound " : "--inside ")+id+" "+token;
         string name="ZZZ-OneDragon-Session-"+token;
         dynamic task=root.RegisterTaskDefinition(name,def,2,account,null,3,null);
         try {
@@ -170,10 +176,26 @@ internal static class Entry {
     }
     [STAThread] static int Main(string[] args) {
         Native.SetProcessDPIAware();
+        if(args.Length>0 && (args[0]=="--listen" || args[0]=="--game-sound"))return GameRelay.Run(args);
         if(args.Length>0 && args[0]=="--inside") return Inside(args);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
+            if(args.Length>0 && args[0]=="--workspace") {
+                int id; Guid ticket;
+                if(args.Length!=3 || !int.TryParse(args[1],out id) || id!=Native.Self ||
+                    !Guid.TryParseExact(args[2],"N",out ticket) ||
+                    !Workspace.IsRemoteShell(0,id,Native.WTSGetActiveConsoleSessionId(),SystemInformation.TerminalServerSession)) return 2;
+                using(var desk=new Workspace()) {
+                    if(!Workspace.RetireNewShell()) {
+                        Log("未能接管新分身桌面，保留普通桌面");
+                        return 1;
+                    }
+                    Log("分身已正常退出普通桌面，启动精简桌面");
+                    Application.Run(desk);
+                }
+                return 0;
+            }
             // 仅在远程会话中充当桌面。管理员启动的 --inside 分支在上方单独处理。
             if(Workspace.IsRemoteShell(args.Length,Native.Self,Native.WTSGetActiveConsoleSessionId(),SystemInformation.TerminalServerSession)) {
                 Log("精简桌面已启动");

@@ -13,7 +13,7 @@ internal sealed class WorkspaceTests : Form {
             form.Controls.Add(host);
             form.Show();
             host.Configure(clean);
-            Check(host.ConnectionState==0);
+            Check(host.ConnectionState==0 && host.AudioQuality==2);
             Check(host.InitialProgram==(clean?Workspace.StartProgram(Application.ExecutablePath):""));
             Console.WriteLine("RDP configuration OK. clean="+clean+" disconnected=true");
             form.Close();
@@ -31,6 +31,13 @@ internal sealed class WorkspaceTests : Form {
         Check(Workspace.CanSwitch(4,4,"python","绝区零 一条龙"));
         Check(Workspace.CanSwitch(4,4,"ZenlessZoneZero","绝区零"));
         Check(!Native.InSession("explorer",Native.Self));
+        Check(Workspace.CanRetire(4,1,true,4,1.5));
+        Check(!Workspace.CanRetire(4,1,true,1,1.5));
+        Check(!Workspace.CanRetire(1,1,true,1,1.5));
+        Check(!Workspace.CanRetire(4,1,false,4,1.5));
+        Check(!Workspace.CanRetire(4,uint.MaxValue,true,4,1.5));
+        Check(!Workspace.CanRetire(4,1,true,4,12));
+        Check(!Workspace.CanRetire(4,1,true,4,-1));
         Application.EnableVisualStyles();
         VerifyControl(true);
         VerifyControl(false);

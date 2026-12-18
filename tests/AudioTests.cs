@@ -22,6 +22,23 @@ internal static class AudioTests {
         Check(!normal && !late && silent && !state.Pending && writes==2);
         state.Apply("normal",false,()=>normal,update);
         Check(writes==2);
-        Console.WriteLine("PASS audio policy");
+        var live=new System.Collections.Generic.HashSet<string>{"a","silent"};
+        state.Apply("rdp","a",true,live,()=>normal,update);
+        state.Apply("rdp","silent",true,live,()=>silent,value=>silent=value);
+        live.Remove("a");
+        state.Apply("rdp","silent",false,live,()=>silent,value=>silent=value);
+        Check(silent && state.Pending);
+        bool other=true;
+        state.Apply("different","b",false,live,()=>other,v=>other=v);
+        Check(other && state.Pending);
+        live.Add("new");
+        state.Apply("rdp","new",false,live,()=>normal,update);
+        Check(!normal && !state.Pending && silent && other);
+        state.Apply("rdp","new",true,live,()=>normal,update);
+        state.Apply("rdp","new",false,live,()=>normal,v=>{});
+        Check(normal && state.Pending);
+        state.Apply("rdp","new",false,live,()=>normal,update);
+        Check(!normal && !state.Pending);
+        Console.WriteLine("PASS audio policy + replacement + retry + user mute");
     }
 }
