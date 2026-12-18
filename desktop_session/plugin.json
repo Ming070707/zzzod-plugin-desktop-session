@@ -1,0 +1,22 @@
+{
+  "id": "desktop_session",
+  "name": "桌面分身",
+  "summary": "在主界面侧栏启动本机 Windows 子会话，登录后自动打开一条龙。最小化时保持远程桌面控件运行，支持从托盘返回。需要管理员权限及支持子会话的 Windows。",
+  "version": "0.1.0",
+  "versionCode": 1,
+  "author": {
+    "name": "Ming070707",
+    "url": "https://github.com/Ming070707"
+  },
+  "homepage": "https://github.com/Ming070707/zzzod-plugin-desktop-session",
+  "risk": [
+    "process",
+    "filesystem",
+    "network"
+  ],
+  "compatibility": {
+    "minAppVersion": "2.0.0",
+    "minCoreApiVersion": 1,
+    "python": ">=3.11"
+  }
+}
