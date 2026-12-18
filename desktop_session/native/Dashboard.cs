@@ -5,6 +5,7 @@ using System.Threading;
 using System.Windows.Forms;
 
 internal sealed class Dashboard : Form {
+    BackgroundAudio audio;
     readonly DesktopHost host = new DesktopHost();
     readonly Label status = new Label();
     readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer {Interval=400};
@@ -49,7 +50,7 @@ internal sealed class Dashboard : Form {
         Controls.Add(view); Controls.Add(bar); Controls.Add(status);
         view.Controls.Add(host);
         tray.Icon=Icon;
-        tray.Text="桌面分身 · 双击显示";
+        tray.Text="桌面分身 · 后台自动静音 · 双击显示";
         tray.DoubleClick+=delegate {RestoreHost();};
         tray.ContextMenuStrip=new ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("显示分身",null,delegate {RestoreHost();});
@@ -64,6 +65,11 @@ internal sealed class Dashboard : Form {
         };
         Shown+=delegate {
             try {
+                try {
+                    audio=new BackgroundAudio(System.Diagnostics.Process.GetCurrentProcess().Id,Handle,Entry.Log);
+                } catch(Exception ex) {
+                    Entry.Log("无法启动分身静音监控："+ex.GetType().Name);
+                }
                 host.Configure();
                 poll.Tick+=Tick;
                 poll.Start();
@@ -71,7 +77,10 @@ internal sealed class Dashboard : Form {
             } catch(Exception ex) { Say("无法初始化远程桌面："+ex.GetBaseException().Message); }
         };
         FormClosing+=ClosingSession;
-        FormClosed+=delegate {tray.Dispose(); poll.Dispose();};
+        FormClosed+=delegate {
+            if(audio!=null) audio.Dispose();
+            tray.Dispose(); poll.Dispose();
+        };
     }
     void Connect() {
         try {
@@ -130,12 +139,14 @@ internal sealed class Dashboard : Form {
         }
         if(Native.GetForegroundWindow()==Handle) Native.SetForegroundWindow(Native.GetShellWindow());
         parked=true;
+        if(audio!=null) audio.Parked=true;
         Entry.Log("后台运行  visible="+host.Visible+" iconic="+Native.IsIconic(Handle)+" bounds="+Bounds);
     }
     void RestoreHost() {
         if(closed) return;
         if(parked) {
             parked=false;
+            if(audio!=null) audio.Parked=false;
             var screen=Screen.FromRectangle(previous).WorkingArea;
             if(!screen.IntersectsWith(previous)) previous.Location=screen.Location;
             Bounds=previous;

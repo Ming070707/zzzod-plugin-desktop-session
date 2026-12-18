@@ -1,0 +1,27 @@
+using System;
+internal static class AudioTests {
+    static void Check(bool value) { if(!value) throw new Exception("Unexpected audio state"); }
+    static void Main() {
+        Check(!BackgroundAudio.ShouldMute(false,true,false,true));
+        Check(BackgroundAudio.ShouldMute(false,false,false,true));
+        Check(BackgroundAudio.ShouldMute(true,true,false,true));
+        Check(BackgroundAudio.ShouldMute(false,true,true,true));
+        Check(BackgroundAudio.ShouldMute(false,true,false,false));
+        var state=new MuteState();
+        bool normal=false, silent=true, late=false;
+        int writes=0;
+        Action<bool> update=delegate(bool value){ normal=value; writes++; };
+        state.Apply("normal",true,()=>normal,update);
+        state.Apply("normal",true,()=>normal,update);
+        state.Apply("silent",true,()=>silent,value=>silent=value);
+        state.Apply("late",true,()=>late,value=>late=value);
+        Check(normal && late && silent && state.Pending && writes==1);
+        state.Apply("normal",false,()=>normal,update);
+        state.Apply("silent",false,()=>silent,value=>silent=value);
+        state.Apply("late",false,()=>late,value=>late=value);
+        Check(!normal && !late && silent && !state.Pending && writes==2);
+        state.Apply("normal",false,()=>normal,update);
+        Check(writes==2);
+        Console.WriteLine("PASS audio policy");
+    }
+}

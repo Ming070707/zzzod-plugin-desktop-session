@@ -16,6 +16,12 @@
 4. 点击分身右上角的最小化按钮或 **后台运行**。双击系统托盘里的分身图标，或再次点主界面的 **桌面分身**，即可显示分身。
 5. 结束任务并保存工作后点 **关闭分身**。确认后会注销本次子会话，里面的所有程序都会结束。
 
+## 后台自动静音（v0.1.1）
+
+切到其他窗口、最小化或点 **后台运行** 时，插件通过 Windows Core Audio 静音分身窗口所在进程的独立播放会话。切回分身前台后，恢复本次由插件静音的会话。原先静音的会话仍会保持静音。插件不改系统总音量、其他程序音量和游戏设置。
+
+播放设备切换或分身新建音频流时，自动静音可能延迟约一秒。共享音频会话会跳过，以免影响其他程序。直接在主桌面启动的游戏不会被静音。
+
 ## 后台运行原理与边界
 
 部分电脑在原生最小化 RDP 窗口时仍能截图，但游戏会失去输入焦点。插件拦截分身窗口的最小化命令，将保持原尺寸的窗口移出所有显示器的可见区域。分身分辨率固定为 1920 × 1080，缩小外层窗口不改变游戏坐标。
@@ -36,7 +42,7 @@
 
 | 入口 | 本机程序 | 用途 |
 | --- | --- | --- |
-| [host.py](desktop_session/host.py) 的 `build_host` | `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` | 首次使用或源码变化后，把包内的 `Session.cs` 和 `Dashboard.cs` 编译到插件数据目录。缺少编译器时在界面报错。 |
+| [host.py](desktop_session/host.py) 的 `build_host` | `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` | 首次使用或源码变化后，把包内的 `Session.cs`、`Dashboard.cs` 和 `Audio.cs` 编译到插件数据目录。缺少编译器时在界面报错。 |
 | [gui.py](desktop_session/gui.py) 的 `_open` | `plugin_data\desktop_session\DesktopSession-<源码摘要>.exe` | 由用户点击启动或显示分身。正在运行时只向已有窗口发送显示请求。 |
 
 [Session.cs](desktop_session/native/Session.cs) 包含辅助程序入口。普通权限启动时会通过 Windows 的 `runas` 请求提升权限。连接成功后，临时计划任务在本次子会话内调用同一个辅助程序的 `--inside` 入口。它核对会话后，用一条龙目录下的 `.venv\Scripts\python.exe -m zzz_od.gui.app` 打开当前安装的界面。若现有子会话由其他程序创建，插件会拒绝接管。

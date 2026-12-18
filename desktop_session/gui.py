@@ -34,7 +34,7 @@ def _install(app: QApplication, ctx: 'ZContext') -> None:
             token = os.environ.pop('OD_DESKTOP_RECEIPT', '')
             if re.fullmatch('[0-9a-f]{32}', token):
                 target = ctx.get_plugin_data_dir(const.APP_ID) / (token + '.txt')
-                target.write_text('分身内一条龙已就绪  ·  最小化后可双击托盘图标返回。', encoding='utf-8')
+                target.write_text('分身内一条龙已就绪  ·  切出自动静音，最小化后双击托盘图标返回。', encoding='utf-8')
             return
         if getattr(window, 'desktop_session_button', None) is not None:
             return
@@ -60,7 +60,7 @@ def _open(window: QWidget, ctx: 'ZContext') -> None:
                 '将通过本机远程桌面打开独立的 1920 × 1080 桌面。\n'
                 '需要管理员权限。首次连接可能启用 Windows 子会话。\n\n'
                 '请在 Windows 提示时登录。分身会自动打开一条龙，\n'
-                '请只在分身内启动任务或修改配置。最小化可转入后台。',
+                '请只在分身内启动任务或修改配置。切出自动静音。',
                 window,
             )
             dialog.yesButton.setText('连接分身')
