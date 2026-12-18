@@ -30,6 +30,17 @@
 - 插件不修改主程序代码。侧栏入口依赖当前 Qt 窗口接口，未来主程序调整接口后可能需要适配。若未出现按钮，请检查插件管理页的加载结果并重启主程序。
 - 卸载前先关闭分身，在插件管理页卸载并重启。需要清理缓存时，退出程序后删除 `plugin_data/desktop_session/`。不会自动关闭系统子会话功能，以免干扰其他使用它的程序。
 
+## 子进程与审核说明
+
+插件使用两处 Python 子进程调用。两处都使用参数列表，未启用 shell。它们不会下载或执行远程代码。
+
+| 入口 | 本机程序 | 用途 |
+| --- | --- | --- |
+| [host.py](desktop_session/host.py) 的 `build_host` | `%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe` | 首次使用或源码变化后，把包内的 `Session.cs` 和 `Dashboard.cs` 编译到插件数据目录。缺少编译器时在界面报错。 |
+| [gui.py](desktop_session/gui.py) 的 `_open` | `plugin_data\desktop_session\DesktopSession-<源码摘要>.exe` | 由用户点击启动或显示分身。正在运行时只向已有窗口发送显示请求。 |
+
+[Session.cs](desktop_session/native/Session.cs) 包含辅助程序入口。普通权限启动时会通过 Windows 的 `runas` 请求提升权限。连接成功后，临时计划任务在本次子会话内调用同一个辅助程序的 `--inside` 入口。它核对会话后，用一条龙目录下的 `.venv\Scripts\python.exe -m zzz_od.gui.app` 打开当前安装的界面。若现有子会话由其他程序创建，插件会拒绝接管。
+
 ## 开发与发布
 
 按 [官方插件模板](https://github.com/OneDragon-Anyone/plugin-template) 组织。开发时将仓库克隆至一条龙的 `plugins/.dev/` 下。包目录为 `desktop_session/`。运行测试需要 Windows 及一条龙的 Python 环境，示例见 [测试说明](tests/README.md)。
