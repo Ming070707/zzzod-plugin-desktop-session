@@ -2,8 +2,8 @@
   "id": "desktop_session",
   "name": "桌面分身",
   "summary": "在主界面侧栏启动本机 Windows 子会话，可选预设或自定义分辨率，支持记住密码自动登录（Windows 凭据管理器），登录后自动打开一条龙。登录期间可临时暂停开机自启应用，完成后自动恢复。最小化时保持远程桌面控件运行，支持从托盘返回。需要管理员权限及支持子会话的 Windows。",
-  "version": "0.3.0",
-  "versionCode": 3,
+  "version": "0.3.1",
+  "versionCode": 4,
   "author": {
     "name": "Ming070707",
     "url": "https://github.com/Ming070707"

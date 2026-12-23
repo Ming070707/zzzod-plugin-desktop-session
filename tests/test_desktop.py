@@ -84,8 +84,9 @@ class DesktopTests(unittest.TestCase):
         self.qt.processEvents()
         self.assertEqual(1, len(self.window.buttons))
 
+    @patch('desktop_session.gui.child_guard.start')
     @patch('desktop_session.gui.ctypes.windll.user32.GetSystemMetrics', return_value=1)
-    def test_child_does_not_create_another_entry(self, metrics: Mock) -> None:
+    def test_child_does_not_create_another_entry(self, metrics: Mock, guard_start: Mock) -> None:
         with tempfile.TemporaryDirectory() as folder:
             self.ctx.get_plugin_data_dir.return_value = Path(folder)
             token = 'a' * 32
@@ -95,6 +96,17 @@ class DesktopTests(unittest.TestCase):
             self.ctx.get_plugin_data_dir.assert_called_once_with(const.APP_ID)
             self.assertTrue((Path(folder) / (token + '.txt')).is_file())
             self.assertEqual([], self.window.buttons)
+            guard_start.assert_called_once_with()
+
+    def test_child_dialog_guard_matches_only_known_dialog(self) -> None:
+        from desktop_session import child_guard
+        title = r'C:\WINDOWS\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\CrossDeviceResume.exe'
+        self.assertTrue(child_guard.is_resume_error_dialog('#32770', title))
+        self.assertTrue(child_guard.is_resume_error_dialog('#32770', 'CrossDeviceResume.exe'))
+        self.assertFalse(child_guard.is_resume_error_dialog('#32770', 'CrossDeviceResume.exe 错误'))
+        self.assertFalse(child_guard.is_resume_error_dialog('#32770', '其他错误'))
+        self.assertFalse(child_guard.is_resume_error_dialog('#Notepad', title))
+        self.assertFalse(child_guard.is_resume_error_dialog('#32770', r'C:\other\CrossDeviceResume2.exe'))
 
     @patch('desktop_session.gui.credentials.exists', return_value=False)
     def test_dialog_syncs_preset_custom_size_and_auto_login(self, cred_exists: Mock) -> None:

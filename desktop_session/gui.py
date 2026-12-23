@@ -31,7 +31,7 @@ from qfluentwidgets import (
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.widgets.navigation_button import NavigationButton
 
-from . import const, credentials
+from . import child_guard, const, credentials
 from .host import build_host
 from .settings import (
     MAX_HEIGHT,
@@ -215,6 +215,7 @@ def _install(app: QApplication, ctx: 'ZContext') -> None:
         if window is None:
             return
         if ctypes.windll.user32.GetSystemMetrics(0x1000):
+            child_guard.start()
             token = os.environ.pop('OD_DESKTOP_RECEIPT', '')
             if re.fullmatch('[0-9a-f]{32}', token):
                 target = ctx.get_plugin_data_dir(const.APP_ID) / (token + '.txt')
