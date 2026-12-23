@@ -8,7 +8,7 @@ from pathlib import Path
 def build_host(data: Path) -> Path:
     """只编译随插件提供的两个源文件。版本变化时使用新文件名。"""
     native = Path(__file__).parent / 'native'
-    sources = [native / 'Session.cs', native / 'Dashboard.cs']
+    sources = [native / 'Session.cs', native / 'Dashboard.cs', native / 'LogonGuard.cs', native / 'Credentials.cs']
     compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     if not compiler.is_file():
         raise RuntimeError('需要 64 位 Windows 的 .NET Framework 4.x 编译器。')

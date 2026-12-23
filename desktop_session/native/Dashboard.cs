@@ -12,11 +12,12 @@ internal sealed class Dashboard : Form {
     readonly NotifyIcon tray = new NotifyIcon();
     readonly EventWaitHandle wake;
     readonly Button retry, gui;
-    bool loggedIn, closed, parked, maximized, reconnecting;
+    readonly Size largeSize, smallSize;
+    bool loggedIn, closed, parked, maximized, reconnecting, usedSavedCredential;
     Rectangle previous;
     int child=-1;
     string pending;
-    DateTime deadline;
+    DateTime deadline, guardDeadline=DateTime.MinValue;
 
     internal Dashboard(EventWaitHandle show) {
         wake=show;
@@ -27,10 +28,17 @@ internal sealed class Dashboard : Form {
         ForeColor=Color.White;
         AutoScaleMode=AutoScaleMode.None;
         try { Icon=new Icon(Path.Combine(Entry.Root,@"assets\ui\logo.ico")); } catch {}
-        int w=Math.Min(1200,(int)(Screen.PrimaryScreen.WorkingArea.Width*.86));
-        int h=Math.Min(w*9/16+94,Screen.PrimaryScreen.WorkingArea.Height-80);
-        ClientSize=new Size(w,h);
-        MinimumSize=new Size(720,460);
+        double ratio=(double)Entry.Width/Math.Max(1,Entry.Height);
+        Rectangle work=Screen.PrimaryScreen.WorkingArea;
+        int largeW=Math.Max(720,Math.Min(1360,(int)(work.Width*.86)));
+        int maxViewH=Math.Max(180,work.Height-80-94);
+        int largeViewH=Math.Min(maxViewH,Math.Max(180,(int)Math.Round(largeW/ratio)));
+        int smallW=720;
+        int smallViewH=Math.Min(maxViewH,Math.Max(180,(int)Math.Round(smallW/ratio)));
+        largeSize=new Size(largeW,largeViewH+94);
+        smallSize=new Size(smallW,smallViewH+94);
+        ClientSize=largeSize;
+        MinimumSize=new Size(720,Math.Min(420,smallSize.Height));
         bar.Dock=DockStyle.Top; bar.Height=54; bar.Padding=new Padding(8,6,0,0);
         retry=Add("重新连接",Connect,true);
         retry.Visible=false;
@@ -38,7 +46,7 @@ internal sealed class Dashboard : Form {
         gui.Enabled=false;
         Add("小窗 / 还原",delegate {
             WindowState=FormWindowState.Normal;
-            ClientSize=ClientSize.Width>760 ? new Size(720,499):new Size(w,h);
+            ClientSize=ClientSize.Width>smallSize.Width+8 ? smallSize : largeSize;
         },false);
         Add("后台运行",Park,true);
         Add("关闭分身",delegate {Close();},false);
@@ -54,33 +62,77 @@ internal sealed class Dashboard : Form {
         tray.ContextMenuStrip=new ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("显示分身",null,delegate {RestoreHost();});
         tray.ContextMenuStrip.Items.Add("关闭分身…",null,delegate {RestoreHost(); Close();});
-        host.LoggedIn+=delegate { loggedIn=true; Entry.Log("RDP 登录完成"); };
+        host.LoggedIn+=delegate {
+            loggedIn=true;
+            Entry.Log(usedSavedCredential ? "RDP 使用已保存密码登录完成" : "RDP 登录完成");
+        };
         host.Dropped+=delegate(int reason) {
             if(closed) return;
+            bool wasLoggedIn=loggedIn;
+            if(usedSavedCredential && !wasLoggedIn) {
+                // 不重试已失效的密码，避免反复失败触发账户锁定；下次在主界面重新填写。
+                CredentialStore.Delete();
+                usedSavedCredential=false;
+                LogonGuard.Release("自动登录失败");
+                guardDeadline=DateTime.MinValue;
+                loggedIn=false; gui.Enabled=false;
+                if(parked) BeginInvoke(new Action(RestoreHost));
+                retry.Visible=false;
+                Say("自动登录失败 ("+reason+")。已清除保存的密码，请关闭分身窗口后在主界面重新连接并填写密码。");
+                return;
+            }
+            LogonGuard.Release("连接已断开");
+            guardDeadline=DateTime.MinValue;
             loggedIn=false; gui.Enabled=false;
             if(parked) BeginInvoke(new Action(RestoreHost));
             retry.Visible=child<0;
-            Say("连接已断开 ("+reason+")。"+(child<0?"准备好 Windows 密码后点击「重新连接」。":"请检查会话状态后关闭分身。"));
+            string guide;
+            if(child>=0) guide="请检查会话状态后关闭分身。";
+            else if(Entry.AutoLogin && !usedSavedCredential && !wasLoggedIn)
+                guide="自动登录未成功；请关闭分身窗口，在主界面重新连接时填写 Windows 密码（PIN 不可用于分身）。";
+            else guide="准备好 Windows 密码后点击「重新连接」。";
+            Say("连接已断开 ("+reason+")。"+guide);
         };
         Shown+=delegate {
             try {
-                host.Configure();
+                host.Configure(Entry.Width,Entry.Height);
                 poll.Tick+=Tick;
                 poll.Start();
                 Connect();
             } catch(Exception ex) { Say("无法初始化远程桌面："+ex.GetBaseException().Message); }
         };
         FormClosing+=ClosingSession;
-        FormClosed+=delegate {tray.Dispose(); poll.Dispose();};
+        FormClosed+=delegate {LogonGuard.Release("窗口已关闭"); tray.Dispose(); poll.Dispose();};
     }
     void Connect() {
+        bool armed=false;
         try {
             if(child>0 || loggedIn || host.ConnectionState!=0) return;
             if(Native.Child()>0) { retry.Visible=true; Say("检测到已有子会话。若刚断开，请稍等再试。"); return; }
-            Say("正在连接本机  ·  请在 Windows 登录界面输入当前账户的密码。");
+            usedSavedCredential=false;
+            if(Entry.AutoLogin) {
+                string savedUser, savedPassword;
+                if(CredentialStore.Load(out savedUser, out savedPassword)) {
+                    try {
+                        host.SetCredentials(savedUser,savedPassword);
+                        usedSavedCredential=true;
+                    } catch(Exception ex) {
+                        Entry.Log("应用已保存的自动登录凭据失败："+ex.GetBaseException().Message);
+                    }
+                }
+            }
+            if(!Entry.KeepStartup) {
+                // 必须在 Windows 开始子会话登录前暂停，登录进程才读不到自启项。
+                Say("正在暂停本次登录的开机自启项…");
+                LogonGuard.Arm();
+                armed=true;
+            }
+            Say(usedSavedCredential ? "正在使用已保存的密码登录分身…" : "正在连接本机  ·  请在 Windows 登录界面输入当前账户的密码。");
             retry.Visible=false;
             host.Connect();
+            guardDeadline=LogonGuard.IsActive ? DateTime.UtcNow.AddSeconds(300) : DateTime.MinValue;
         } catch(Exception ex) {
+            if(armed) LogonGuard.Release("连接失败");
             retry.Visible=true; Say("连接失败："+ex.GetBaseException().Message);
         }
     }
@@ -152,12 +204,20 @@ internal sealed class Dashboard : Form {
         try {
             if(wake.WaitOne(0)) RestoreHost();
             if(parked && (Native.GetForegroundWindow()==Handle || SystemInformation.VirtualScreen.IntersectsWith(Bounds))) RestoreHost();
+            if(LogonGuard.IsActive && guardDeadline!=DateTime.MinValue && DateTime.UtcNow>guardDeadline) {
+                // 尚未登录成功：子会话启动项还没运行，直接全部恢复。
+                LogonGuard.Release("等待登录超时");
+                guardDeadline=DateTime.MinValue;
+            }
+            LogonGuard.Tick();
             if(!loggedIn || host.ConnectionState!=1) return;
             if(child<0) {
                 int id=Native.Child();
                 if(id<=0 || !Native.ShellReady(id)) return;
                 child=id;
-                Say("已连接分身 "+id+"  ·  1920 × 1080");
+                Say("已连接分身 "+id+"  ·  "+Entry.Width+" × "+Entry.Height);
+                guardDeadline=DateTime.MinValue;
+                LogonGuard.OnChildReady();
                 Launch();
             }
             if(pending==null) return;
@@ -194,6 +254,7 @@ internal sealed class Dashboard : Form {
             "关闭桌面分身",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) {
             e.Cancel=true; return;
         }
+        LogonGuard.Release("关闭分身");
         closed=true; poll.Stop();
         if(canEnd && Native.Child()==child) {
             if(!Native.WTSLogoffSession(IntPtr.Zero,child,false)) {
