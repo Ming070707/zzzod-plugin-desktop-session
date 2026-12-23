@@ -56,15 +56,16 @@ internal class DesktopHost : AxHost {
     static void Set(object obj,string key,object value) { Invoke(obj,key,BindingFlags.SetProperty,value); }
     object Read(string key) { return Invoke(GetOcx(), key, BindingFlags.GetProperty); }
     internal int ConnectionState { get { return Convert.ToInt32(Read("Connected")); } }
-    internal void Configure() {
+    internal void Configure(int width,int height) {
         object c=GetOcx();
         Set(c,"Server","localhost");
-        Set(c,"DesktopWidth",1920);
-        Set(c,"DesktopHeight",1080);
+        Set(c,"DesktopWidth",width);
+        Set(c,"DesktopHeight",height);
         Set(c,"ColorDepth",32);
         object a=Read("AdvancedSettings7");
         Set(a,"RDPPort",Convert.ToInt32(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp","PortNumber",3389)));
         Set(a,"EnableCredSspSupport",true);
+        Set(a,"AuthenticationLevel",0);
         Set(a,"SmartSizing",true);
         Set(a,"RedirectDrives",false);
         Set(a,"RedirectClipboard",false);
@@ -73,6 +74,19 @@ internal class DesktopHost : AxHost {
         ((IExtended)c).Put("ConnectToChildSession",ref yes);
         ComEventsHelper.Combine(c,RdpEvents,3,new Action(delegate { if(LoggedIn!=null) LoggedIn(); }));
         ComEventsHelper.Combine(c,RdpEvents,4,new Action<int>(delegate(int reason) { if(Dropped!=null) Dropped(reason); }));
+    }
+    // 仅在界面已把密码写入凭据管理器并启用自动登录时调用。
+    internal void SetCredentials(string user,string password) {
+        if(string.IsNullOrEmpty(user)) return;
+        object c=GetOcx();
+        int sep=user.IndexOf('\\');
+        if(sep>0 && sep<user.Length-1) {
+            Set(c,"Domain",user.Substring(0,sep));
+            Set(c,"UserName",user.Substring(sep+1));
+        } else {
+            Set(c,"UserName",user);
+        }
+        Set(Read("AdvancedSettings7"),"ClearTextPassword",password ?? "");
     }
     internal void Connect() { Invoke(GetOcx(),"Connect",BindingFlags.InvokeMethod); }
     internal void Disconnect() { if(ConnectionState!=0) Invoke(GetOcx(),"Disconnect",BindingFlags.InvokeMethod); }
@@ -83,6 +97,26 @@ internal static class Entry {
     internal static readonly string Root=Path.GetFullPath(Path.Combine(LogDir,"..",".."));
     internal static readonly string Python=Path.Combine(Root,@".venv\Scripts\python.exe");
     internal const string Wake=@"Local\OneDragon.DesktopSession.Show";
+    internal const int MinWidth=640, MaxWidth=7680, MinHeight=480, MaxHeight=4320;
+    internal static int Width=1920, Height=1080;
+    internal static bool KeepStartup;
+    internal static bool AutoLogin;
+    static void ParseOptions(string[] args) {
+        int width=1920, height=1080;
+        for(int i=0;i<args.Length;i++) {
+            if(args[i]=="--width" && i+1<args.Length) { if(!int.TryParse(args[++i],out width)) width=0; }
+            else if(args[i]=="--height" && i+1<args.Length) { if(!int.TryParse(args[++i],out height)) height=0; }
+            else if(args[i]=="--keep-startup") KeepStartup=true;
+            else if(args[i]=="--auto-login") AutoLogin=true;
+        }
+        if(width<MinWidth || width>MaxWidth || height<MinHeight || height>MaxHeight)
+            throw new Exception("分辨率需在 "+MinWidth+" × "+MinHeight+" 至 "+MaxWidth+" × "+MaxHeight+" 之间。");
+        Width=width; Height=height;
+    }
+    static string OptionsLine() {
+        return "--width "+Width+" --height "+Height+(KeepStartup ? " --keep-startup" : "")
+            +(AutoLogin ? " --auto-login" : "");
+    }
     internal static void Log(string msg) {
         try {
             Directory.CreateDirectory(LogDir);
@@ -153,19 +187,28 @@ internal static class Entry {
     [STAThread] static int Main(string[] args) {
         Native.SetProcessDPIAware();
         if(args.Length>0 && args[0]=="--inside") return Inside(args);
+        if(args.Length>0 && args[0]=="--restore-guard") {
+            try { LogonGuard.Recover(); }
+            catch(Exception ex) { Log("兜底恢复开机自启项失败："+ex.GetBaseException().Message); }
+            return 0;
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try {
             if(!File.Exists(Python) || !File.Exists(Path.Combine(Root,@"src\zzz_od\gui\app.py")))
                 throw new Exception("未找到当前一条龙的虚拟环境或 GUI 入口。请先运行官方启动器完成安装。");
             if(Native.Self!=Native.WTSGetActiveConsoleSessionId()) throw new Exception("请在本机主桌面运行。");
+            ParseOptions(args);
             if(!Native.Admin) {
-                Process.Start(new ProcessStartInfo(Application.ExecutablePath){Verb="runas",UseShellExecute=true});
+                Process.Start(new ProcessStartInfo(Application.ExecutablePath){
+                    Verb="runas",UseShellExecute=true,Arguments=OptionsLine()
+                });
                 return 0;
             }
             bool first;
             using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,Wake,out first)) {
                 if(!first) { show.Set(); return 0; }
+                LogonGuard.Recover();
                 if(Native.Child()>0) throw new Exception("已有子会话，请先检查 BetterGI 或其他分身。不会接管现有会话。");
                 CheckGame(-1);
                 bool enabled;
